@@ -43,23 +43,22 @@ def configure_logging(
         level = logging.DEBUG
     else:
         level = logging.INFO
-    root = logging.getLogger()
-    # Drop only our prior RichHandler(s); never wipe the host app's handlers.
-    for handler in list(root.handlers):
+
+    pkg_logger = logging.getLogger("plasmidScreen")
+
+    # Drop only our prior RichHandler(s) on plasmidScreen; leave other handlers alone.
+    for handler in list(pkg_logger.handlers):
         if _is_ours(handler):
-            root.removeHandler(handler)
+            pkg_logger.removeHandler(handler)
             try:
                 handler.close()
             except (OSError, ValueError):
                 pass
 
-    handler = RichHandler(rich_tracebacks=False, show_path=False)
+    handler = RichHandler(rich_tracebacks=False, show_path=True)
     setattr(handler, _HANDLER_ATTR, True)
     handler.setLevel(level)
     handler.setFormatter(logging.Formatter("%(message)s"))
-    root.addHandler(handler)
-    root.setLevel(level)
-    # Keep noisy third-party loggers down (even under --verbose).
-    for name in ("numba", "matplotlib", "PIL", "fontTools"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+    pkg_logger.addHandler(handler)
+    pkg_logger.setLevel(level)
     _CONFIGURED = True
