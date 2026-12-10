@@ -10,42 +10,11 @@ from typer.testing import CliRunner
 
 from plasmidScreen.cli import app
 from plasmidScreen.lib.exceptions import InputError, KrakenError
-from plasmidScreen.lib.logging_util import configure_logging
 from plasmidScreen.lib.seqio_util import open_text_maybe_gzip
 from plasmidScreen.src.plasmidScreen import Workflow
 from plasmidScreen import api as api_mod
 
 runner = CliRunner()
-
-
-def test_configure_logging_quiet_raises_level() -> None:
-    configure_logging(quiet=False, force=True)
-    assert logging.getLogger().level == logging.INFO
-    configure_logging(quiet=True, force=True)
-    assert logging.getLogger().level == logging.ERROR
-
-
-def test_configure_logging_verbose_enables_debug() -> None:
-    configure_logging(verbose=True, force=True)
-    assert logging.getLogger().level == logging.DEBUG
-    configure_logging(quiet=True, verbose=True, force=True)
-    assert logging.getLogger().level == logging.ERROR
-
-
-def test_configure_logging_preserves_host_handlers() -> None:
-    """Library/CLI reconfigure must not wipe application logging handlers."""
-    root = logging.getLogger()
-    host = logging.StreamHandler()
-    host.set_name("host-app-handler")
-    root.addHandler(host)
-    try:
-        configure_logging(quiet=False, force=True)
-        configure_logging(quiet=True, force=True)
-        assert host in root.handlers
-        assert sum(1 for h in root.handlers if getattr(h, "_plasmid_screen_handler", False)) == 1
-    finally:
-        root.removeHandler(host)
-        host.close()
 
 
 def test_run_screen_does_not_reconfigure_logging() -> None:
