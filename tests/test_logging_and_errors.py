@@ -13,6 +13,7 @@ from plasmidScreen.lib.exceptions import InputError, KrakenError
 from plasmidScreen.lib.logging_util import configure_logging
 from plasmidScreen.lib.seqio_util import open_text_maybe_gzip
 from plasmidScreen.src.plasmidScreen import Workflow
+from plasmidScreen import api as api_mod
 
 runner = CliRunner()
 
@@ -30,6 +31,77 @@ def test_configure_logging_verbose_enables_debug() -> None:
     configure_logging(quiet=True, verbose=True, force=True)
     assert logging.getLogger().level == logging.ERROR
 
+
+def test_configure_logging_preserves_host_handlers() -> None:
+    """Library/CLI reconfigure must not wipe application logging handlers."""
+    root = logging.getLogger()
+    host = logging.StreamHandler()
+    host.set_name("host-app-handler")
+    root.addHandler(host)
+    try:
+        configure_logging(quiet=False, force=True)
+        configure_logging(quiet=True, force=True)
+        assert host in root.handlers
+        assert sum(1 for h in root.handlers if getattr(h, "_plasmid_screen_handler", False)) == 1
+    finally:
+        root.removeHandler(host)
+        host.close()
+
+
+def test_run_screen_does_not_reconfigure_logging() -> None:
+    """API quiet_mode must not call configure_logging (wipes / takes over logging)."""
+    from plasmidScreen import api as api_mod
+
+    assert not hasattr(api_mod, "configure_logging")
+    # Defensive: even if re-imported later, run_screen body must not invoke it.
+    source = Path(api_mod.__file__).read_text(encoding="utf-8")
+    assert "configure_logging(" not in source
+
+
+@pytest.mark.parametrize("quiet_mode", [True, False])
+def test_run_screen_preserves_host_logging(
+    tmp_path: Path,
+    quiet_mode: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Calling the API must leave host and package logging state intact."""
+
+    root = logging.getLogger()
+    pkg_logger = logging.getLogger("plasmidScreen")
+
+    host = logging.StreamHandler()
+    host.set_name("host-app-handler")
+    request.addfinalizer(host.close)
+
+    monkeypatch.setattr(root, "level", logging.DEBUG)
+    monkeypatch.setattr(root, "handlers", [*root.handlers, host])
+
+    initial_pkg_level = pkg_logger.level
+    initial_pkg_handlers = list(pkg_logger.handlers)
+    initial_pkg_propagate = pkg_logger.propagate
+    expected_root_handlers = list(root.handlers)
+
+    with patch.object(api_mod, "Workflow") as wf_cls:
+        wf_cls.return_value.run.return_value = "fake_run"
+        result = api_mod.run_screen(
+            fasta_file=tmp_path / "reads.fa",
+            seq_type=1,
+            kraken_db=tmp_path / "db",
+            run_codon_usage=False,
+            quiet_mode=quiet_mode,
+        )
+
+    assert result == "fake_run"
+    wf_cls.return_value.run.assert_called_once()
+
+    assert root.level == logging.DEBUG
+    assert root.handlers == expected_root_handlers
+    assert host in root.handlers
+
+    assert pkg_logger.level == initial_pkg_level
+    assert pkg_logger.handlers == initial_pkg_handlers
+    assert pkg_logger.propagate == initial_pkg_propagate
 
 def test_open_text_maybe_gzip_missing_file(tmp_path: Path) -> None:
     with pytest.raises(InputError, match="not found"):

@@ -87,7 +87,7 @@ if __name__ == "__main__":
         engineered_report_path=str(report_path),
         threads=8,
         quiet_mode=False,
-        run_codon_usage=True,  # set True + diamond_db path to enable CAI
+        run_codon_usage=False,  # set True + diamond_db path to enable CAI
         diamond_db="/dodo/dbs/uniref_march_2025_with_tax.dmnd",
         codon_cai_engineered_threshold=0.6,
         memory_mode=0,

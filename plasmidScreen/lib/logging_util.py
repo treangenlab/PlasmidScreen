@@ -6,6 +6,11 @@ import logging
 from rich.logging import RichHandler
 
 _CONFIGURED = False
+_HANDLER_ATTR = "_plasmid_screen_handler"
+
+
+def _is_ours(handler: logging.Handler) -> bool:
+    return bool(getattr(handler, _HANDLER_ATTR, False))
 
 
 def configure_logging(
@@ -15,7 +20,7 @@ def configure_logging(
         force: bool = False,
 ) -> None:
     """
-    Configure PlasmidScreen logging.
+    Configure PlasmidScreen logging for CLI / standalone use.
 
     Default: INFO milestones only (screen/map/viz complete, stage starts).
     ``verbose=True``: DEBUG (commands, timings, per-file writes).
@@ -23,6 +28,10 @@ def configure_logging(
     separately via ``quiet_mode``).
 
     If both ``quiet`` and ``verbose`` are True, quiet wins.
+
+    Only replaces handlers previously installed by this function. Host /
+    application handlers on the root logger are left alone (library API must
+    not call this with ``force=True`` in-process).
     """
     global _CONFIGURED
     if _CONFIGURED and not force:
@@ -35,11 +44,19 @@ def configure_logging(
     else:
         level = logging.INFO
     root = logging.getLogger()
-    # Replace handlers so re-invoking with --quiet / --verbose / force works in tests.
+    # Drop only our prior RichHandler(s); never wipe the host app's handlers.
     for handler in list(root.handlers):
-        root.removeHandler(handler)
+        if _is_ours(handler):
+            root.removeHandler(handler)
+            try:
+                handler.close()
+            except (OSError, ValueError):
+                pass
+
     handler = RichHandler(rich_tracebacks=False, show_path=False)
-    handler.setFormatter(logging.Formatter("%(message)s", datefmt="[%X]"))
+    setattr(handler, _HANDLER_ATTR, True)
+    handler.setLevel(level)
+    handler.setFormatter(logging.Formatter("%(message)s"))
     root.addHandler(handler)
     root.setLevel(level)
     # Keep noisy third-party loggers down (even under --verbose).
